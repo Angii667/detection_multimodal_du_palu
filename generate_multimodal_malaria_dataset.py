@@ -217,33 +217,53 @@ def _map_status(status: pd.Series, mapping: Dict[str, float]) -> np.ndarray:
     return status.map(mapping).to_numpy(dtype=float)
 
 
+SYMPTOM_PROBABILITIES = {
+    "Fievre": {"Non_Palustre": 0.22, "Palustre_Simple": 0.75, "Palustre_Grave": 0.95},
+    "Cephalees": {"Non_Palustre": 0.20, "Palustre_Simple": 0.55, "Palustre_Grave": 0.80},
+    "Douleurs_Abdominales": {"Non_Palustre": 0.15, "Palustre_Simple": 0.30, "Palustre_Grave": 0.55},
+    "Vomissements_Nausees": {"Non_Palustre": 0.10, "Palustre_Simple": 0.35, "Palustre_Grave": 0.65},
+    "Confusion_Mentale": {"Non_Palustre": 0.02, "Palustre_Simple": 0.03, "Palustre_Grave": 0.35},
+    "Frissons": {"Non_Palustre": 0.08, "Palustre_Simple": 0.60, "Palustre_Grave": 0.90},
+    "Courbatures": {"Non_Palustre": 0.12, "Palustre_Simple": 0.60, "Palustre_Grave": 0.85},
+    "Fatigue": {"Non_Palustre": 0.20, "Palustre_Simple": 0.70, "Palustre_Grave": 0.92},
+    "Paleur_Anemie": {"Non_Palustre": 0.04, "Palustre_Simple": 0.25, "Palustre_Grave": 0.65},
+    "Diarrhee": {"Non_Palustre": 0.12, "Palustre_Simple": 0.20, "Palustre_Grave": 0.28},
+    "Convulsions": {"Non_Palustre": 0.00, "Palustre_Simple": 0.02, "Palustre_Grave": 0.40},
+    "Prostration": {"Non_Palustre": 0.01, "Palustre_Simple": 0.03, "Palustre_Grave": 0.55},
+    "Ictere": {"Non_Palustre": 0.01, "Palustre_Simple": 0.04, "Palustre_Grave": 0.35},
+    "Detresse_Respiratoire": {"Non_Palustre": 0.02, "Palustre_Simple": 0.05, "Palustre_Grave": 0.50},
+    "Oligurie_Insuffisance_Renale": {"Non_Palustre": 0.01, "Palustre_Simple": 0.03, "Palustre_Grave": 0.30},
+    "Hypoglycemie": {"Non_Palustre": 0.01, "Palustre_Simple": 0.03, "Palustre_Grave": 0.25},
+    "Choc_Hemorragie": {"Non_Palustre": 0.00, "Palustre_Simple": 0.01, "Palustre_Grave": 0.12},
+    "Hepatomegalie_Splenomegalie": {"Non_Palustre": 0.01, "Palustre_Simple": 0.04, "Palustre_Grave": 0.40},
+    "Signes_Cardio": {"Non_Palustre": 0.02, "Palustre_Simple": 0.05, "Palustre_Grave": 0.45},
+}
+
+SEVERITY_ABBREV_MAP = {
+    "Non_Palustre": "nMI",
+    "Palustre_Simple": "UM",
+    "Palustre_Grave": "SM",
+}
+
+
 def generate_clinical_data(
     patient_id: pd.Series, demo: pd.DataFrame, latent: pd.DataFrame, rng: np.random.Generator
 ) -> pd.DataFrame:
     n = len(patient_id)
     status = latent["Statut_Clinique"]
     infected = (status != "Non_Palustre").to_numpy()
+    status_arr = status.to_numpy()
 
-    fever_p = _map_status(status, {"Non_Palustre": 0.22, "Palustre_Simple": 0.75, "Palustre_Grave": 0.95})
-    fievre = rng.binomial(1, fever_p)
-
-    headache_p = _map_status(status, {"Non_Palustre": 0.20, "Palustre_Simple": 0.55, "Palustre_Grave": 0.80})
-    cephalees = rng.binomial(1, headache_p)
-
-    abdo_p = _map_status(status, {"Non_Palustre": 0.15, "Palustre_Simple": 0.30, "Palustre_Grave": 0.55})
-    douleurs_abdo = rng.binomial(1, abdo_p)
-
-    vomi_p = _map_status(status, {"Non_Palustre": 0.10, "Palustre_Simple": 0.35, "Palustre_Grave": 0.65})
-    vomissements = rng.binomial(1, vomi_p)
-
-    confusion_p = _map_status(status, {"Non_Palustre": 0.02, "Palustre_Simple": 0.03, "Palustre_Grave": 0.35})
-    confusion = rng.binomial(1, confusion_p)
+    symptom_cols = {}
+    for col, prob_map in SYMPTOM_PROBABILITIES.items():
+        p = _map_status(status, prob_map)
+        symptom_cols[col] = rng.binomial(1, p)
 
     temp_mean = _map_status(status, {"Non_Palustre": 37.0, "Palustre_Simple": 38.4, "Palustre_Grave": 39.3})
     temp_std = _map_status(status, {"Non_Palustre": 0.4, "Palustre_Simple": 0.7, "Palustre_Grave": 0.9})
     temperature = rng.normal(temp_mean, temp_std)
     non_pal = (status == "Non_Palustre").to_numpy()
-    bump = non_pal & (rng.random(n) < 0.15)  # autre syndrome fébrile non palustre
+    bump = non_pal & (rng.random(n) < 0.15)
     temperature[bump] += rng.normal(1.5, 0.5, size=bump.sum())
     temperature = np.round(temperature, 1)
 
@@ -261,7 +281,6 @@ def generate_clinical_data(
         "Palustre_Grave": [(15, 15, 0.10), (13, 14, 0.20), (9, 12, 0.35), (3, 8, 0.35)],
     }
     gcs = np.empty(n, dtype=int)
-    status_arr = status.to_numpy()
     for s, buckets in gcs_buckets.items():
         mask = status_arr == s
         idx = np.where(mask)[0]
@@ -274,7 +293,7 @@ def generate_clinical_data(
         choice = rng.choice(len(buckets), size=idx.size, p=weights)
         gcs[idx] = rng.integers(lows[choice], highs[choice] + 1)
 
-    net_p = np.where(infected, 0.35, 0.62)  # facteur protecteur
+    net_p = np.where(infected, 0.35, 0.62)
     moustiquaire = rng.binomial(1, net_p)
 
     start = pd.Timestamp("2024-01-01")
@@ -282,6 +301,8 @@ def generate_clinical_data(
     los_mean = _map_status(status, {"Non_Palustre": 1, "Palustre_Simple": 3, "Palustre_Grave": 7})
     los = rng.poisson(los_mean)
     sortie = admission + pd.to_timedelta(los, unit="D")
+
+    severite_abbrev = np.array([SEVERITY_ABBREV_MAP[s] for s in status_arr])
 
     df = pd.DataFrame(
         {
@@ -292,20 +313,62 @@ def generate_clinical_data(
             "Grossesse": demo["Grossesse"].to_numpy(),
             "Date_Admission": admission,
             "Date_Sortie": sortie,
-            "Fievre": fievre,
+            **symptom_cols,
             "Temperature_C": temperature,
-            "Cephalees": cephalees,
-            "Douleurs_Abdominales": douleurs_abdo,
-            "Vomissements_Nausees": vomissements,
-            "Confusion_Mentale": confusion,
             "Frequence_Respiratoire_par_min": freq_resp,
             "Pression_Arterielle_Systolique_mmHg": pas,
             "Score_Glasgow_GCS": gcs,
             "Usage_Moustiquaire": moustiquaire,
             "Statut_Clinique": status_arr,
+            "severite_abbrev": severite_abbrev,
         }
     )
     return df
+
+
+def build_clinical_description(row: pd.Series) -> str:
+    parts = []
+    if row.get("Fievre") == 1:
+        t = row.get("Temperature_C", np.nan)
+        if pd.notna(t):
+            parts.append(f"fievre a {t}C")
+        else:
+            parts.append("fievre")
+    if row.get("Frissons") == 1: parts.append("frissons intenses")
+    if row.get("Cephalees") == 1: parts.append("cephalees violentes")
+    if row.get("Courbatures") == 1: parts.append("courbatures diffuses")
+    if row.get("Fatigue") == 1: parts.append("fatigue extreme")
+    if row.get("Vomissements_Nausees") == 1: parts.append("vomissements repetes")
+    if row.get("Douleurs_Abdominales") == 1: parts.append("douleurs abdominales")
+    if row.get("Paleur_Anemie") == 1: parts.append("paleur conjonctivale")
+    if row.get("Diarrhee") == 1: parts.append("diarrhee profuse")
+    if row.get("Convulsions") == 1: parts.append("convulsions febriles")
+    if row.get("Prostration") == 1: parts.append("prostration")
+    if row.get("Ictere") == 1: parts.append("ictere cutane")
+    if row.get("Detresse_Respiratoire") == 1: parts.append("detresse respiratoire")
+    if row.get("Oligurie_Insuffisance_Renale") == 1: parts.append("oligurie")
+    if row.get("Hypoglycemie") == 1: parts.append("hypoglycemie")
+    if row.get("Choc_Hemorragie") == 1: parts.append("choc hemorragique")
+    if row.get("Hepatomegalie_Splenomegalie") == 1: parts.append("hepatosplenomegalie")
+    if row.get("Confusion_Mentale") == 1: parts.append("confusion mentale")
+    if row.get("Signes_Cardio") == 1: parts.append("signes cardiovasculaires")
+    gcs_val = row.get("Score_Glasgow_GCS", np.nan)
+    if pd.notna(gcs_val) and gcs_val < 15:
+        parts.append(f"GCS a {int(gcs_val)}")
+    rr_val = row.get("Frequence_Respiratoire_par_min", np.nan)
+    if pd.notna(rr_val) and rr_val > 24:
+        parts.append(f"polypnee a {int(rr_val)}/min")
+    pas_val = row.get("Pression_Arterielle_Systolique_mmHg", np.nan)
+    if pd.notna(pas_val) and pas_val < 90:
+        parts.append(f"hypotension systolique a {int(pas_val)} mmHg")
+    if not parts:
+        return "patient asymptomatique, examen clinique sans particularite."
+    if row.get("Fievre") == 1 and any(
+        row.get(s) == 1 for s in ["Convulsions", "Prostration", "Confusion_Mentale", "Detresse_Respiratoire"]
+    ):
+        return "tableau severe avec " + ", ".join(parts) + "."
+    return "patient presente " + ", ".join(parts) + "."
+
 
 
 # ---------------------------------------------------------------------------
@@ -618,7 +681,7 @@ def build_split(
     clinical_df = inject_missing_values(
         clinical_df,
         rng,
-        protected_cols=("Patient_ID", "Statut_Clinique"),
+        protected_cols=("Patient_ID", "Statut_Clinique", "severite_abbrev"),
         high_missing_cols=["Frequence_Respiratoire_par_min", "Pression_Arterielle_Systolique_mmHg"],
     )
     biological_df = inject_missing_values(
@@ -627,6 +690,9 @@ def build_split(
         protected_cols=("Patient_ID",),
         high_missing_cols=["Bilirubine_Totale_mg_dL", "Creatinine_mg_dL", "MPV_fL"],
     )
+
+    clinical_df["Description_Clinique"] = clinical_df.apply(build_clinical_description, axis=1)
+    biological_df["severite_abbrev"] = clinical_df["severite_abbrev"].to_numpy()
 
     print_quality_report(id_prefix, image_df, clinical_df, biological_df, out_c, out_b)
     return image_df, clinical_df, biological_df

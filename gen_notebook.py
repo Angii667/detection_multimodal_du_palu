@@ -117,7 +117,6 @@ warnings.filterwarnings('ignore')
 SEED = 42
 np.random.seed(SEED)
 
-plt.switch_backend('Agg')
 sns.set_theme(style='whitegrid', palette='muted')
 plt.rcParams['figure.dpi'] = 120
 
@@ -195,6 +194,7 @@ TEMPS = [str(t) for t in range(37, 42)]
 FREQ_RESP = [str(f) for f in range(24, 50, 2)]
 GCS = [str(g) for g in range(3, 16)]
 SEVERITY_ORDER = {'nMI': 0, 'UM': 1, 'SM': 2}
+SEVERITY_TSI_TO_CLINICAL = {'nMI': 'Non_Palustre', 'UM': 'Palustre_Simple', 'SM': 'Palustre_Grave'}
 
 total_expr = sum(len(v) for v in SYMPTOMES.values())
 print(f'Vocabulaire : {total_expr} expressions dans {len(SYMPTOMES)} categories')
@@ -241,6 +241,7 @@ for level, n in N_PER_LEVEL.items():
         corpus.append({
             'texte_symptomes': note,
             'severite': level,
+            'Statut_Clinique': SEVERITY_TSI_TO_CLINICAL[level],
             'severite_score': SEVERITY_ORDER[level],
             'symptomes_presents': selected,
         })
@@ -779,25 +780,12 @@ code("""try:
     ct = pd.read_csv('output/dataset_clinical_train.csv')
     print(f'Donnees cliniques reelles: {len(ct)} patients')
     print(f'Repartition: {ct["Statut_Clinique"].value_counts().to_dict()}')
+    print(f'symptomes disponibles: {[c for c in ct.columns if c in [\"Fievre\",\"Frissons\",\"Cephalees\",\"Courbatures\",\"Fatigue\",\"Vomissements_Nausees\",\"Douleurs_Abdominales\",\"Paleur_Anemie\",\"Diarrhee\",\"Convulsions\",\"Prostration\",\"Ictere\",\"Detresse_Respiratoire\",\"Oligurie_Insuffisance_Renale\",\"Hypoglycemie\",\"Choc_Hemorragie\",\"Hepatomegalie_Splenomegalie\",\"Confusion_Mentale\",\"Signes_Cardio\"]]}')
     
-    def build_text(row):
-        parts = []
-        if row.get('Fievre')==1:
-            t=row.get('Temperature_C',np.nan)
-            parts.append(f"fievre a {t}C" if pd.notna(t) else "fievre")
-        if row.get('Cephalees')==1: parts.append("cephalees")
-        if row.get('Douleurs_Abdominales')==1: parts.append("douleurs abdominales")
-        if row.get('Vomissements_Nausees')==1: parts.append("vomissements")
-        if row.get('Confusion_Mentale')==1: parts.append("confusion mentale")
-        gcs=row.get('Score_Glasgow_GCS',np.nan)
-        if pd.notna(gcs) and gcs<15: parts.append(f"GCS a {int(gcs)}")
-        if not parts: return "patient asymptomatique"
-        return ', '.join(parts)+'.'
-    
-    ct['texte'] = ct.apply(build_text, axis=1)
+    ct['texte'] = ct['Description_Clinique']
     for i in range(3):
         row=ct.iloc[i]
-        print(f"\\n[{row['Statut_Clinique']}] {row['texte']}")
+        print(f"\\n[{row['Statut_Clinique']}/{row['severite_abbrev']}] {row['texte']}")
         explain(row['texte'])
 except:
     print('Fichier non trouve.')""")
